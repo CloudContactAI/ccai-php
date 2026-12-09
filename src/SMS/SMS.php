@@ -165,6 +165,46 @@ class SMS
     }
 
     /**
+     * Send one SMS (or MMS, with a picture file key) to one existing contact, without creating a campaign.
+     *
+     * The message goes out from the number the contact already texts with, so the conversation continues
+     * there. The contact id is the one the contact endpoints return (a contact's userClientId also works).
+     *
+     * @param string      $contactId      The id of an existing contact
+     * @param string      $message        Message content (can include ${firstName} and ${lastName} variables)
+     * @param string|null $pictureFileKey Optional file key of an uploaded image, to send an MMS
+     *
+     * @return SMSResponse The message that was sent, queued as PENDING (not delivered yet)
+     *
+     * @throws InvalidArgumentException If the contact id or the message is empty
+     * @throws \RuntimeException With "API Error: <status> - <body>" when the API refuses the request: 404 (unknown
+     *                           contact), 400 (no phone number, do-not-text, untrusted account) or 426 (plan limit)
+     */
+    public function sendToContact(string $contactId, string $message, ?string $pictureFileKey = null): SMSResponse
+    {
+        if ($contactId === '') {
+            throw new InvalidArgumentException('Contact ID is required');
+        }
+
+        if ($message === '') {
+            throw new InvalidArgumentException('Message is required');
+        }
+
+        $payload = ['message' => $message];
+        if ($pictureFileKey !== null && $pictureFileKey !== '') {
+            $payload['pictureFileKey'] = $pictureFileKey;
+        }
+
+        $responseData = $this->ccai->request(
+            'POST',
+            '/v2/messages/contact/' . rawurlencode($contactId) . '/send',
+            $payload
+        );
+
+        return new SMSResponse($responseData);
+    }
+
+    /**
      * Send SMS using a pre-approved template (for template-controlled accounts).
      *
      * @param array       $accounts     Array of Account objects or arrays

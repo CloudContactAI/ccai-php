@@ -1,10 +1,10 @@
 <?php
 
 /**
- * CCAI PHP SDK Integration Tests — 54 tests
+ * CCAI PHP SDK Integration Tests — 58 tests
  * Covers: SMS (1-6), MMS (7-17), Email (18-22), Webhook (23-29), Contact (30-31),
  * Brands (32-36), Campaigns (37-42), ContactValidator (43-46), Negative cases (47-52),
- * SMS Templates (53-54)
+ * SMS Templates (53-54), Contact sends (55-58)
  *
  * Test results use three states:
  *   PASS — the test ran and all assertions held
@@ -117,6 +117,9 @@ $lastName2  = (string) getenv('CCAI_TEST_LAST_NAME_2');
 $firstName3 = (string) getenv('CCAI_TEST_FIRST_NAME_3');
 $lastName3  = (string) getenv('CCAI_TEST_LAST_NAME_3');
 $templateId = (int) getenv('CCAI_TEST_TEMPLATE_ID');
+// Optional: the id of an existing contact of the client with a phone number and an email address (the contact
+// sends, 55-58, are skipped without it)
+$contactId  = (string) getenv('CCAI_TEST_CONTACT_ID');
 
 // Unique per-run suffix so parallel SDK runs don't collide on the same webhook URL
 $runId       = 'php-' . time();
@@ -844,6 +847,79 @@ try {
     runTest('54 SMS sendSingleWithTemplate', function () use ($client, $firstName1, $lastName1, $phone1, $templateId) {
         $res = $client->sms->sendSingleWithTemplate($firstName1, $lastName1, $phone1, $templateId, 'PHP Single Template Test');
         assertSendResponse($res);
+    }, $passed, $failed, $skipped);
+
+    // -----------------------------------------------------------------------
+    // Contact sends (55–58): SMS, MMS and email to an existing contact
+    // -----------------------------------------------------------------------
+    echo "\n--- Contact sends ---\n";
+
+    runTest('55 SMS sendToContact', function () use ($client, $contactId) {
+        if ($contactId === '') {
+            throw new SkipTest('CCAI_TEST_CONTACT_ID is not set');
+        }
+        $res = $client->sms->sendToContact($contactId, 'Hello from PHP SDK, to a contact!');
+        if (empty($res->id)) {
+            throw new RuntimeException('Expected the sent message to have an id');
+        }
+        if ($res->status !== 'PENDING') {
+            throw new RuntimeException("Expected the SMS to be queued as PENDING, got {$res->status}");
+        }
+    }, $passed, $failed, $skipped);
+
+    // Uses the file uploaded in test 08
+    runTest('56 SMS sendToContact (MMS)', function () use ($client, $contactId, &$fileKey, &$uploadOk) {
+        if ($contactId === '') {
+            throw new SkipTest('CCAI_TEST_CONTACT_ID is not set');
+        }
+        if ($fileKey === null) {
+            throw new SkipTest('dependency test 07 failed');
+        }
+        if (!$uploadOk) {
+            throw new SkipTest('dependency test 08 failed');
+        }
+        $res = $client->sms->sendToContact($contactId, 'MMS from PHP SDK, to a contact!', $fileKey);
+        if (empty($res->id)) {
+            throw new RuntimeException('Expected the sent message to have an id');
+        }
+    }, $passed, $failed, $skipped);
+
+    $defaultSender = null;
+    runTest('57 Email getSenders', function () use ($client, &$defaultSender) {
+        $senders = $client->email->getSenders();
+        if (count($senders) === 0) {
+            throw new RuntimeException('Expected the client to have at least one sender');
+        }
+        if (($senders[0]['default'] ?? false) !== true) {
+            throw new RuntimeException('Expected the default sender first');
+        }
+        $defaultSender = $senders[0]['senderEmail'];
+    }, $passed, $failed, $skipped);
+
+    runTest('58 Email sendToContact', function () use ($client, $contactId, &$defaultSender, $senderName, $replyEmail) {
+        if ($contactId === '') {
+            throw new SkipTest('CCAI_TEST_CONTACT_ID is not set');
+        }
+        if ($defaultSender === null) {
+            throw new SkipTest('dependency test 57 failed');
+        }
+        $res = $client->email->sendToContact(
+            $contactId,
+            'PHP SDK contact email',
+            '<p>Hello ${firstName}, from PHP SDK!</p>',
+            $defaultSender,
+            $senderName,
+            $replyEmail
+        );
+        if (empty($res['messageId'])) {
+            throw new RuntimeException('Expected the saved email to have a messageId');
+        }
+        if (($res['status'] ?? null) !== 'PENDING') {
+            throw new RuntimeException('Expected the email to be queued as PENDING, got ' . ($res['status'] ?? 'null'));
+        }
+        if (($res['senderEmail'] ?? null) !== $defaultSender) {
+            throw new RuntimeException("Expected sender {$defaultSender}, got " . ($res['senderEmail'] ?? 'null'));
+        }
     }, $passed, $failed, $skipped);
 } finally {
     // -----------------------------------------------------------------------

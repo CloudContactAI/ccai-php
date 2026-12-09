@@ -91,6 +91,75 @@ class Email
     }
 
     /**
+     * Send one email to one existing contact, without creating a campaign
+     *
+     * The subject and the message can include personalization tags such as ${firstName}. The message is HTML and
+     * can't include an unsubscribe link. The sender, when given, must be one of the client's senders (see
+     * getSenders()); without it the client's default sender is used. The sender name and the reply-to are the
+     * sender's own unless given, for this email only.
+     *
+     * @param string      $contactId   The id of an existing contact
+     * @param string      $subject     Email subject
+     * @param string      $htmlContent HTML body of the email
+     * @param string|null $senderEmail Optional sender email address
+     * @param string|null $senderName  Optional sender display name
+     * @param string|null $replyEmail  Optional reply-to email address
+     *
+     * @return array The email that was saved, queued as PENDING: messageId, campaignId, contactId, email, subject,
+     *               senderEmail, senderName, replyEmail and status
+     *
+     * @throws \InvalidArgumentException If the contact id, the subject or the message is empty
+     * @throws \RuntimeException With "API Error: <status> - <body>" when the API refuses the request: 404 (unknown
+     *                           contact), 400 (no email address, unsubscribed, bounced, marked as spam, no email
+     *                           provider, unknown sender, unsubscribe link), 403 (untrusted account) or 423
+     *                           (account locked from sending today)
+     */
+    public function sendToContact(
+        string $contactId,
+        string $subject,
+        string $htmlContent,
+        ?string $senderEmail = null,
+        ?string $senderName = null,
+        ?string $replyEmail = null
+    ): array {
+        if ($contactId === '') {
+            throw new \InvalidArgumentException('Contact ID is required');
+        }
+
+        if ($subject === '') {
+            throw new \InvalidArgumentException('Subject is required');
+        }
+
+        if ($htmlContent === '') {
+            throw new \InvalidArgumentException('Message content is required');
+        }
+
+        $payload = ['subject' => $subject, 'message' => $htmlContent];
+        if ($senderEmail !== null && $senderEmail !== '') {
+            $payload['senderEmail'] = $senderEmail;
+        }
+        if ($senderName !== null && $senderName !== '') {
+            $payload['senderName'] = $senderName;
+        }
+        if ($replyEmail !== null && $replyEmail !== '') {
+            $payload['replyEmail'] = $replyEmail;
+        }
+
+        return $this->ccai->emailRequest('POST', '/contacts/' . rawurlencode($contactId) . '/send', $payload);
+    }
+
+    /**
+     * The senders the client can send single emails from, the default one first
+     *
+     * @return array[] Each sender: senderEmail, senderName, replyEmail and default; empty when the client has no
+     *                 email provider
+     */
+    public function getSenders(): array
+    {
+        return $this->ccai->emailRequest('GET', '/contacts/senders');
+    }
+
+    /**
      * Send an email to a single recipient
      *
      * @param string $firstName Recipient first name
