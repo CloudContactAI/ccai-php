@@ -77,6 +77,26 @@ $campaignResponse = $ccai->sms->send(
 echo "Campaign sent with ID: " . $campaignResponse->campaignId . "\n";
 ```
 
+#### Send one SMS to an existing contact
+
+`sendToContact` texts one existing contact without creating a campaign. The message goes out from the number the
+contact already texts with, so the conversation continues there. Use the contact's id (a `userClientId` also works).
+The SMS is queued with status `PENDING`; it is not delivered yet. Add the file key of an uploaded image (see
+[Sending MMS Messages](#sending-mms-messages)) to send an MMS.
+
+```php
+$sent = $ccai->sms->sendToContact('CONTACT-ID', 'Hi ${firstName}, your table is ready!');
+echo $sent->id . ' ' . $sent->status . "\n"; // 98231 PENDING
+
+// As an MMS
+$ccai->sms->sendToContact('CONTACT-ID', 'Here is the menu', 'YOUR-CLIENT-ID/campaign/menu.jpg');
+```
+
+It throws a `RuntimeException` whose message starts with `API Error: <status> - <body>` when the request is refused:
+`404` for an unknown contact, `400` for a contact without a phone number, marked do-not-text, or an untrusted
+account, and `426` when the plan's limit is exceeded. `sendSingle` is unchanged: it creates a campaign with one
+recipient.
+
 ### SMS — Template-Controlled Accounts
 
 If an account has been configured to enforce template-only messaging, all campaigns must reference a pre-approved template ID. Sending a free-text message to such an account will result in a `422` error.
@@ -200,6 +220,35 @@ $campaign = [
 $response = $ccai->email->sendCampaign($campaign);
 echo "Campaign sent successfully!\n";
 ```
+
+#### Send one email to an existing contact
+
+`sendToContact` emails one existing contact without creating a campaign, and `getSenders` lists the senders the
+client can send from (the default one first; empty when the client has no email provider). The email is queued with
+status `PENDING`; it is not sent yet. The subject and the message (HTML) can use personalization tags such as
+`${firstName}`, and the message can't include an unsubscribe link. Without `senderEmail` the client's default sender
+is used; the sender name and the reply-to are the sender's own unless you pass them, for that email only.
+
+```php
+$senders = $ccai->email->getSenders();
+// [['senderEmail' => 'support@acme.com', 'senderName' => 'Acme Support', 'replyEmail' => 'help@acme.com', 'default' => true], ...]
+
+$sent = $ccai->email->sendToContact(
+    'CONTACT-ID',
+    'Your appointment on Friday',
+    '<p>Hi ${firstName}, we look forward to seeing you on Friday.</p>',
+    'support@acme.com',  // senderEmail (optional, one of the client's senders)
+    'Acme Support',      // senderName  (optional)
+    'help@acme.com'      // replyEmail  (optional)
+);
+echo $sent['messageId'] . ' ' . $sent['status'] . "\n"; // 98231 PENDING
+```
+
+It throws a `RuntimeException` whose message starts with `API Error: <status> - <body>` when the request is refused:
+`404` for an unknown contact; `400` for a contact without an email address, unsubscribed, with a bounced or
+spam-marked address, a client without an email provider, a sender that isn't one of the client's, or an unsubscribe
+link; `403` for an untrusted account; `423` when the account is locked from sending today. `sendSingle` is
+unchanged: it creates a campaign with one recipient.
 
 ### Managing Contacts
 
@@ -677,12 +726,14 @@ This repository includes example files for sending SMS, MMS, and Email messages:
 - `send_sms.php` - Example of sending SMS messages
 - `send_mms.php` - Example of sending MMS messages with an image
 - `send_email.php` - Example of sending email messages
+- `examples/send-to-contact-example.php` - Example of sending an SMS, an MMS and an email to an existing contact
 
 ## Features
 
 - Send SMS messages to single or multiple recipients
 - Send MMS messages with images (automatic S3 upload)
 - Send Email campaigns with HTML content
+- Send one SMS, MMS or email to an existing contact without a campaign (`sendToContact`), and list the client's email senders (`getSenders`)
 - Schedule emails for future delivery
 - Manage contact opt-out preferences (setDoNotText)
 - Validate email addresses (valid/invalid/risky) and phone numbers (valid/invalid/landline)
