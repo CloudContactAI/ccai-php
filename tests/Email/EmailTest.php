@@ -179,4 +179,160 @@ class EmailTest extends TestCase
         $this->assertEquals('camp-002', $response['campaignId']);
     }
 
+    /**
+     * Test sending one email to an existing contact
+     */
+    public function testSendToContact(): void
+    {
+        $saved = [
+            'messageId'   => 98231,
+            'campaignId'  => 4410,
+            'contactId'   => 'c7f1',
+            'email'       => 'jane@example.com',
+            'subject'     => 'Your appointment on Friday',
+            'senderEmail' => 'support@acme.com',
+            'senderName'  => 'Acme Support',
+            'replyEmail'  => 'help@acme.com',
+            'status'      => 'PENDING',
+        ];
+
+        $this->ccai->shouldReceive('emailRequest')
+            ->once()
+            ->with(
+                'POST',
+                '/contacts/c7f1/send',
+                ['subject' => 'Your appointment on Friday', 'message' => '<p>Hi ${firstName}</p>']
+            )
+            ->andReturn($saved);
+
+        $response = $this->email->sendToContact('c7f1', 'Your appointment on Friday', '<p>Hi ${firstName}</p>');
+
+        $this->assertSame($saved, $response);
+        $this->assertSame('PENDING', $response['status']);
+    }
+
+    /**
+     * Test that the sender, the sender name and the reply-to are sent only when given
+     */
+    public function testSendToContactWithSender(): void
+    {
+        $this->ccai->shouldReceive('emailRequest')
+            ->once()
+            ->with(
+                'POST',
+                '/contacts/c7f1/send',
+                [
+                    'subject'     => 'Subject',
+                    'message'     => '<p>Hi</p>',
+                    'senderEmail' => 'support@acme.com',
+                    'senderName'  => 'Acme Support',
+                    'replyEmail'  => 'help@acme.com',
+                ]
+            )
+            ->andReturn(['messageId' => 1, 'status' => 'PENDING']);
+
+        $response = $this->email->sendToContact(
+            'c7f1',
+            'Subject',
+            '<p>Hi</p>',
+            'support@acme.com',
+            'Acme Support',
+            'help@acme.com'
+        );
+
+        $this->assertSame(1, $response['messageId']);
+    }
+
+    /**
+     * Test that the contact id is encoded in the path
+     */
+    public function testSendToContactEncodesTheContactId(): void
+    {
+        $this->ccai->shouldReceive('emailRequest')
+            ->once()
+            ->with('POST', '/contacts/a%20b%2Fc/send', Mockery::any())
+            ->andReturn(['messageId' => 1]);
+
+        $this->email->sendToContact('a b/c', 'Subject', '<p>Hi</p>');
+
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * Test that nothing is sent without a contact id, a subject or a message
+     */
+    public function testSendToContactNeedsAContactASubjectAndAMessage(): void
+    {
+        $this->ccai->shouldNotReceive('emailRequest');
+
+        foreach ([['', 'Subject', '<p>Hi</p>', 'Contact ID is required'],
+                  ['c7f1', '', '<p>Hi</p>', 'Subject is required'],
+                  ['c7f1', 'Subject', '', 'Message content is required']] as [$contact, $subject, $message, $error]) {
+            try {
+                $this->email->sendToContact($contact, $subject, $message);
+                $this->fail('Expected an InvalidArgumentException: ' . $error);
+            } catch (\InvalidArgumentException $e) {
+                $this->assertSame($error, $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Test that the API's refusal (unsubscribed, untrusted, locked) is raised
+     */
+    public function testSendToContactRaisesWhatTheApiRefusesWith(): void
+    {
+        $this->ccai->shouldReceive('emailRequest')
+            ->once()
+            ->andThrow(new \RuntimeException('API Error: 400 - {"message":"This contact unsubscribed from emails."}'));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('This contact unsubscribed from emails.');
+
+        $this->email->sendToContact('c7f1', 'Subject', '<p>Hi</p>');
+    }
+
+    /**
+     * Test getting the client's senders
+     */
+    public function testGetSenders(): void
+    {
+        $senders = [
+            ['senderEmail' => 'support@acme.com', 'senderName' => 'Acme Support', 'replyEmail' => 'help@acme.com', 'default' => true],
+            ['senderEmail' => 'sales@acme.com', 'senderName' => null, 'replyEmail' => 'sales@acme.com', 'default' => false],
+        ];
+
+        $this->ccai->shouldReceive('emailRequest')
+            ->once()
+            ->with('GET', '/contacts/senders')
+            ->andReturn($senders);
+
+        $this->assertSame($senders, $this->email->getSenders());
+    }
+
+    /**
+     * Test that a client without an email provider has no senders
+     */
+    public function testGetSendersOfAClientWithoutAnEmailProviderIsEmpty(): void
+    {
+        $this->ccai->shouldReceive('emailRequest')->once()->with('GET', '/contacts/senders')->andReturn([]);
+
+        $this->assertSame([], $this->email->getSenders());
+    }
+
+    /**
+     * Test that the API's error is raised when the senders can't be read
+     */
+    public function testGetSendersRaisesWhatTheApiRefusesWith(): void
+    {
+        $this->ccai->shouldReceive('emailRequest')
+            ->once()
+            ->andThrow(new \RuntimeException('API Error: 401 - {}'));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('API Error: 401');
+
+        $this->email->getSenders();
+    }
+
 }

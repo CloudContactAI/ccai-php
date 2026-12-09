@@ -392,4 +392,83 @@ class SMSTest extends TestCase
         $this->assertEquals('msg-tpl-2', $response->id);
     }
 
+    /**
+     * Test sending one SMS to an existing contact
+     */
+    public function testSendToContact(): void
+    {
+        $this->ccai->shouldReceive('request')
+            ->once()
+            ->with('POST', '/v2/messages/contact/c7f1/send', ['message' => 'Hi Jane'])
+            ->andReturn(['id' => 98231, 'status' => 'PENDING', 'message' => 'Hi Jane', 'segments' => 1]);
+
+        $response = $this->ccai->sms->sendToContact('c7f1', 'Hi Jane');
+
+        $this->assertEquals(98231, $response->id);
+        $this->assertEquals('PENDING', $response->status);
+        $this->assertEquals('Hi Jane', $response->message);
+        $this->assertEquals(1, $response->segments);
+    }
+
+    /**
+     * Test that a picture file key makes it an MMS
+     */
+    public function testSendToContactWithPictureSendsAnMms(): void
+    {
+        $this->ccai->shouldReceive('request')
+            ->once()
+            ->with('POST', '/v2/messages/contact/c7f1/send', ['message' => 'Look', 'pictureFileKey' => 'clients/1/cat.png'])
+            ->andReturn(['id' => 1, 'status' => 'PENDING']);
+
+        $this->ccai->sms->sendToContact('c7f1', 'Look', 'clients/1/cat.png');
+
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * Test that the contact id is encoded in the path
+     */
+    public function testSendToContactEncodesTheContactId(): void
+    {
+        $this->ccai->shouldReceive('request')
+            ->once()
+            ->with('POST', '/v2/messages/contact/a%20b%2Fc/send', Mockery::any())
+            ->andReturn(['id' => 1]);
+
+        $this->ccai->sms->sendToContact('a b/c', 'Hi');
+
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * Test that nothing is sent without a contact id or a message
+     */
+    public function testSendToContactNeedsAContactAndAMessage(): void
+    {
+        $this->ccai->shouldNotReceive('request');
+
+        foreach ([['', 'Hi', 'Contact ID is required'], ['c7f1', '', 'Message is required']] as [$contact, $message, $error]) {
+            try {
+                $this->ccai->sms->sendToContact($contact, $message);
+                $this->fail('Expected an InvalidArgumentException: ' . $error);
+            } catch (InvalidArgumentException $e) {
+                $this->assertSame($error, $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Test that the API's refusal (unknown contact, no phone, plan limit) is raised
+     */
+    public function testSendToContactRaisesWhatTheApiRefusesWith(): void
+    {
+        $this->ccai->shouldReceive('request')
+            ->once()
+            ->andThrow(new \RuntimeException('API Error: 404 - {"message":"Contact not found."}'));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('API Error: 404');
+
+        $this->ccai->sms->sendToContact('missing', 'Hi');
+    }
 }
